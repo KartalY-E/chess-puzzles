@@ -113,8 +113,11 @@ function visualCell(square) {
 
 function placePiece(img, square, instant) {
   const cell = visualCell(square);
-  img.style.setProperty("--x", cell.x);
-  img.style.setProperty("--y", cell.y);
+  const size = boardEl.getBoundingClientRect().width / 8 || 0;
+  img.style.width = `${size}px`;
+  img.style.height = `${size}px`;
+  img.style.left = `${cell.x * size}px`;
+  img.style.top = `${cell.y * size}px`;
   img.classList.toggle("instant", instant);
 }
 
