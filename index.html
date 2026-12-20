@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Elo Puzzles</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Outfit:wght@380;500;620&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/chess.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="panel">
+      <header class="brand">
+        <span class="mark" aria-hidden="true">♞</span>
+        <div>
+          <p class="eyebrow">Unlimited training</p>
+          <h1>Elo Puzzles</h1>
+        </div>
+      </header>
+
+      <section class="elo-card">
+        <div class="elo-head">
+          <label for="elo">Your rating</label>
+          <output id="elo-readout" for="elo">1400</output>
+        </div>
+        <input id="elo" type="range" min="800" max="2400" step="25" value="1400" />
+        <div class="elo-scale"><span>800</span><span>1600</span><span>2400</span></div>
+        <div class="presets" id="presets">
+          <button type="button" data-elo="1000">1000</button>
+          <button type="button" data-elo="1200">1200</button>
+          <button type="button" data-elo="1400" class="on">1400</button>
+          <button type="button" data-elo="1600">1600</button>
+          <button type="button" data-elo="1800">1800</button>
+          <button type="button" data-elo="2000">2000</button>
+        </div>
+        <p class="hint">Puzzles are matched within ±75 of this Elo.</p>
+      </section>
+
+      <section>
+        <h2>Categories</h2>
+        <div class="themes" id="themes"></div>
+      </section>
+
+      <section class="stats">
+        <div><span id="streak">0</span><small>streak</small></div>
+        <div><span id="solved">0</span><small>solved</small></div>
+        <div><span id="seen-rating">—</span><small>puzzle</small></div>
+      </section>
+
+      <footer>
+        Puzzles from the <a href="https://lichess.org/training" target="_blank" rel="noreferrer">Lichess</a> public database. No account needed.
+      </footer>
+    </aside>
+
+    <main>
+      <div class="stage">
+        <div class="board-wrap">
+          <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
+          <div class="banner" id="banner" hidden></div>
+        </div>
+        <div class="toolbar">
+          <p id="prompt">Find the best move.</p>
+          <div class="actions">
+            <button type="button" id="hint" class="ghost">Hint</button>
+            <button type="button" id="solution" class="ghost">Solution</button>
+            <button type="button" id="next" class="gold">Next puzzle</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,363 @@
+const THEMES = [
+  { id: "mix", label: "Mix" },
+  { id: "mateIn1", label: "Mate in 1" },
+  { id: "mateIn2", label: "Mate in 2" },
+  { id: "fork", label: "Fork" },
+  { id: "pin", label: "Pin" },
+  { id: "skewer", label: "Skewer" },
+  { id: "discoveredAttack", label: "Discovered attack" },
+  { id: "sacrifice", label: "Sacrifice" },
+  { id: "endgame", label: "Endgame" },
+  { id: "opening", label: "Opening" },
+];
+
+const PIECE = "https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/";
+const FILES = "abcdefgh";
+
+const saved = JSON.parse(localStorage.getItem("elo-puzzles") || "{}");
+const state = {
+  elo: saved.elo || 1400,
+  theme: saved.theme || "mix",
+  streak: saved.streak || 0,
+  solved: saved.solved || 0,
+  chess: null,
+  solution: [],
+  ply: 0,
+  orientation: "white",
+  selected: null,
+  last: [],
+  locked: false,
+  done: false,
+  failed: false,
+  puzzle: null,
+  hintSquare: null,
+};
+
+const boardEl = document.getElementById("board");
+const eloInput = document.getElementById("elo");
+const eloReadout = document.getElementById("elo-readout");
+const promptEl = document.getElementById("prompt");
+const bannerEl = document.getElementById("banner");
+const themesEl = document.getElementById("themes");
+
+function persist() {
+  localStorage.setItem("elo-puzzles", JSON.stringify({
+    elo: state.elo,
+    theme: state.theme,
+    streak: state.streak,
+    solved: state.solved,
+  }));
+}
+
+function difficultyFor(elo) {
+  if (elo < 1100) return "easiest";
+  if (elo < 1300) return "easier";
+  if (elo < 1700) return "normal";
+  if (elo < 2000) return "harder";
+  return "hardest";
+}
+
+function pieceSrc(code) {
+  const color = code === code.toUpperCase() ? "w" : "b";
+  return `${PIECE}${color}${code.toUpperCase()}.svg`;
+}
+
+function setBanner(text, kind) {
+  if (!text) {
+    bannerEl.hidden = true;
+    bannerEl.textContent = "";
+    bannerEl.className = "banner";
+    return;
+  }
+  bannerEl.hidden = false;
+  bannerEl.textContent = text;
+  bannerEl.className = `banner ${kind || ""}`;
+}
+
+function updateStats(rating) {
+  document.getElementById("streak").textContent = state.streak;
+  document.getElementById("solved").textContent = state.solved;
+  document.getElementById("seen-rating").textContent = rating || "—";
+}
+
+function renderThemes() {
+  themesEl.innerHTML = "";
+  for (const theme of THEMES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = theme.label;
+    button.className = theme.id === state.theme ? "on" : "";
+    button.addEventListener("click", () => {
+      state.theme = theme.id;
+      persist();
+      renderThemes();
+      loadPuzzle();
+    });
+    themesEl.appendChild(button);
+  }
+}
+
+function squareName(file, rank) {
+  return FILES[file] + rank;
+}
+
+function render() {
+  const chess = state.chess;
+  boardEl.innerHTML = "";
+  const playerIsBlack = state.orientation === "black";
+  const ranks = playerIsBlack ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
+  const files = playerIsBlack ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const legal = state.selected
+    ? chess.moves({ square: state.selected, verbose: true })
+    : [];
+  const targets = new Map(legal.map((move) => [move.to, move]));
+  const turn = chess.turn();
+  const inCheck = chess.in_check();
+
+  for (const rank of ranks) {
+    for (const file of files) {
+      const name = squareName(file, rank);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sq " + ((file + rank) % 2 === 0 ? "dark" : "light");
+      button.dataset.square = name;
+      button.setAttribute("role", "gridcell");
+      button.setAttribute("aria-label", name);
+      if (state.last.includes(name)) button.classList.add("last");
+      if (state.selected === name || state.hintSquare === name) button.classList.add("selected");
+      const piece = chess.get(name);
+      if (piece && inCheck && piece.type === "k" && piece.color === turn) button.classList.add("check");
+      if (file === (playerIsBlack ? 7 : 0)) {
+        const rankLabel = document.createElement("span");
+        rankLabel.className = "coord rank";
+        rankLabel.textContent = rank;
+        button.appendChild(rankLabel);
+      }
+      if (rank === (playerIsBlack ? 8 : 1)) {
+        const fileLabel = document.createElement("span");
+        fileLabel.className = "coord file";
+        fileLabel.textContent = FILES[file];
+        button.appendChild(fileLabel);
+      }
+      if (piece) {
+        const img = document.createElement("img");
+        img.alt = piece.color + piece.type;
+        img.src = pieceSrc(piece.color === "w" ? piece.type.toUpperCase() : piece.type);
+        button.appendChild(img);
+      }
+      if (targets.has(name)) {
+        const mark = document.createElement("span");
+        mark.className = chess.get(name) ? "cap" : "dot";
+        button.appendChild(mark);
+      }
+      button.addEventListener("click", () => onSquare(name));
+      boardEl.appendChild(button);
+    }
+  }
+}
+
+function expectedUci() {
+  return state.solution[state.ply] || "";
+}
+
+function uciOf(move) {
+  return move.from + move.to + (move.promotion || "");
+}
+
+function playUci(uci) {
+  const move = state.chess.move({
+    from: uci.slice(0, 2),
+    to: uci.slice(2, 4),
+    promotion: uci[4] || "q",
+  });
+  if (!move) return false;
+  state.last = [move.from, move.to];
+  state.ply += 1;
+  state.selected = null;
+  state.hintSquare = null;
+  return true;
+}
+
+function finish(success) {
+  state.done = true;
+  state.locked = true;
+  if (success) {
+    state.streak += 1;
+    state.solved += 1;
+    setBanner("Solved", "good");
+    promptEl.textContent = `Solved · rated ${state.puzzle.rating}`;
+  } else {
+    state.streak = 0;
+    state.failed = true;
+    setBanner("Not the move", "bad");
+  }
+  persist();
+  updateStats(state.puzzle.rating);
+  render();
+}
+
+function replyIfNeeded() {
+  if (state.ply >= state.solution.length) {
+    finish(true);
+    return;
+  }
+  // Even plies are the opponent's replies. Odd plies are the player's moves.
+  if (state.ply % 2 !== 0) return;
+  state.locked = true;
+  const reply = state.solution[state.ply];
+  setTimeout(() => {
+    playUci(reply);
+    state.locked = state.ply >= state.solution.length;
+    if (state.ply >= state.solution.length) finish(true);
+    else {
+      promptEl.textContent = "Your move.";
+      render();
+    }
+  }, 420);
+}
+
+function onSquare(square) {
+  if (!state.chess || state.locked || state.done) return;
+  const piece = state.chess.get(square);
+  const player = state.orientation[0];
+  if (state.selected) {
+    const legal = state.chess.moves({ square: state.selected, verbose: true });
+    const chosen = legal.find((move) => move.to === square);
+    if (chosen) {
+      const played = uciOf({ ...chosen, promotion: chosen.promotion || (chosen.flags.includes("p") ? "q" : "") });
+      const expected = expectedUci();
+      const normalized = expected.length === 4 && played.startsWith(expected) ? expected : played;
+      if (normalized !== expected && played !== expected) {
+        state.streak = 0;
+        persist();
+        updateStats(state.puzzle.rating);
+        setBanner("Not the move", "bad");
+        boardEl.classList.remove("shake");
+        void boardEl.offsetWidth;
+        boardEl.classList.add("shake");
+        state.selected = null;
+        render();
+        return;
+      }
+      playUci(expected);
+      setBanner("");
+      render();
+      replyIfNeeded();
+      return;
+    }
+  }
+  if (piece && piece.color === player) {
+    state.selected = square;
+    state.hintSquare = null;
+    render();
+    return;
+  }
+  state.selected = null;
+  render();
+}
+
+async function fetchMatching(elo, theme) {
+  const band = 75;
+  let closest = null;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const params = new URLSearchParams({ difficulty: difficultyFor(elo) });
+    if (theme !== "mix") params.set("angle", theme);
+    const response = await fetch(`https://lichess.org/api/puzzle/next?${params}`);
+    if (!response.ok) throw new Error("Lichess puzzle feed is unavailable.");
+    const data = await response.json();
+    const rating = data.puzzle.rating;
+    const distance = Math.abs(rating - elo);
+    if (!closest || distance < Math.abs(closest.puzzle.rating - elo)) closest = data;
+    if (distance <= band) return data;
+  }
+  return closest;
+}
+
+async function loadPuzzle() {
+  state.locked = true;
+  state.done = false;
+  state.failed = false;
+  state.selected = null;
+  state.hintSquare = null;
+  setBanner("Finding a puzzle…");
+  promptEl.textContent = `Looking near ${state.elo}…`;
+  try {
+    const data = await fetchMatching(state.elo, state.theme);
+    state.puzzle = data.puzzle;
+    state.solution = data.puzzle.solution.slice();
+    state.ply = 0;
+    state.chess = new Chess(data.puzzle.fen);
+    playUci(state.solution[0]);
+    state.orientation = state.chess.turn() === "b" ? "black" : "white";
+    state.locked = false;
+    updateStats(data.puzzle.rating);
+    const themes = data.puzzle.themes.slice(0, 3).join(" · ");
+    promptEl.textContent = `${data.puzzle.rating} · ${themes || "find the best move"}`;
+    setBanner("");
+    render();
+  } catch (error) {
+    promptEl.textContent = error.message;
+    setBanner("Could not load", "bad");
+  }
+}
+
+function showHint() {
+  if (!state.chess || state.done) return;
+  const uci = expectedUci();
+  if (!uci || state.ply % 2 === 0) return;
+  state.hintSquare = uci.slice(0, 2);
+  state.selected = uci.slice(0, 2);
+  render();
+}
+
+function showSolution() {
+  if (!state.chess || state.done) return;
+  state.locked = true;
+  const playRest = () => {
+    if (state.ply >= state.solution.length) {
+      state.streak = 0;
+      state.done = true;
+      persist();
+      updateStats(state.puzzle.rating);
+      setBanner("Solution", "");
+      promptEl.textContent = "Line played. Next puzzle when you are ready.";
+      render();
+      return;
+    }
+    playUci(state.solution[state.ply]);
+    render();
+    setTimeout(playRest, 450);
+  };
+  playRest();
+}
+
+eloInput.value = state.elo;
+eloReadout.textContent = state.elo;
+eloInput.addEventListener("input", () => {
+  state.elo = Number(eloInput.value);
+  eloReadout.textContent = state.elo;
+  document.querySelectorAll("#presets button").forEach((button) => {
+    button.classList.toggle("on", Number(button.dataset.elo) === state.elo);
+  });
+});
+eloInput.addEventListener("change", () => {
+  persist();
+  loadPuzzle();
+});
+document.getElementById("presets").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  state.elo = Number(button.dataset.elo);
+  eloInput.value = state.elo;
+  eloReadout.textContent = state.elo;
+  document.querySelectorAll("#presets button").forEach((item) => item.classList.toggle("on", item === button));
+  persist();
+  loadPuzzle();
+});
+document.getElementById("next").addEventListener("click", loadPuzzle);
+document.getElementById("hint").addEventListener("click", showHint);
+document.getElementById("solution").addEventListener("click", showSolution);
+
+renderThemes();
+updateStats();
+loadPuzzle();
