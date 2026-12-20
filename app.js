@@ -101,7 +101,40 @@ function squareName(file, rank) {
   return FILES[file] + rank;
 }
 
-function render() {
+function visualCell(square) {
+  const file = FILES.indexOf(square[0]);
+  const rank = Number(square[1]);
+  const playerIsBlack = state.orientation === "black";
+  return {
+    x: playerIsBlack ? 7 - file : file,
+    y: playerIsBlack ? rank - 1 : 8 - rank,
+  };
+}
+
+function placePiece(img, square, instant) {
+  const cell = visualCell(square);
+  img.style.setProperty("--x", cell.x);
+  img.style.setProperty("--y", cell.y);
+  img.classList.toggle("instant", instant);
+}
+
+function setTurn(extra) {
+  const label = document.getElementById("turn-label");
+  const disc = document.getElementById("turn-disc");
+  if (!state.chess) {
+    label.textContent = "Waiting";
+    return;
+  }
+  const white = state.chess.turn() === "w";
+  const name = white ? "White" : "Black";
+  const yours = state.chess.turn() === state.orientation[0];
+  disc.className = `disc ${white ? "white" : "black"}`;
+  if (state.done) label.textContent = extra || "Puzzle over";
+  else if (state.locked) label.textContent = `${name} to move`;
+  else label.textContent = yours ? `${name} to move · you` : `${name} to move`;
+}
+
+function render(slide) {
   const chess = state.chess;
   boardEl.innerHTML = "";
   const playerIsBlack = state.orientation === "black";
@@ -113,6 +146,8 @@ function render() {
   const targets = new Map(legal.map((move) => [move.to, move]));
   const turn = chess.turn();
   const inCheck = chess.in_check();
+  const pieces = document.createElement("div");
+  pieces.className = "pieces";
 
   for (const rank of ranks) {
     for (const file of files) {
@@ -141,9 +176,13 @@ function render() {
       }
       if (piece) {
         const img = document.createElement("img");
-        img.alt = piece.color + piece.type;
+        img.className = "piece";
+        img.alt = `${piece.color === "w" ? "White" : "Black"} ${piece.type}`;
         img.src = pieceSrc(piece.color === "w" ? piece.type.toUpperCase() : piece.type);
-        button.appendChild(img);
+        const from = slide && name === slide.to ? slide.from : name;
+        placePiece(img, from, true);
+        if (from !== name) img.dataset.slide = name;
+        pieces.appendChild(img);
       }
       if (targets.has(name)) {
         const mark = document.createElement("span");
@@ -154,6 +193,15 @@ function render() {
       boardEl.appendChild(button);
     }
   }
+  boardEl.appendChild(pieces);
+  const moving = pieces.querySelector("[data-slide]");
+  if (moving) {
+    requestAnimationFrame(() => {
+      moving.classList.remove("instant");
+      placePiece(moving, moving.dataset.slide, false);
+    });
+  }
+  setTurn();
 }
 
 function expectedUci() {
@@ -165,17 +213,19 @@ function uciOf(move) {
 }
 
 function playUci(uci) {
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
   const move = state.chess.move({
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
+    from,
+    to,
     promotion: uci[4] || "q",
   });
-  if (!move) return false;
+  if (!move) return null;
   state.last = [move.from, move.to];
   state.ply += 1;
   state.selected = null;
   state.hintSquare = null;
-  return true;
+  return { from: move.from, to: move.to };
 }
 
 function finish(success) {
@@ -186,6 +236,7 @@ function finish(success) {
     state.solved += 1;
     setBanner("Solved", "good");
     promptEl.textContent = `Solved · rated ${state.puzzle.rating}`;
+    setTurn("Solved");
   } else {
     state.streak = 0;
     state.failed = true;
@@ -205,15 +256,16 @@ function replyIfNeeded() {
   if (state.ply % 2 !== 0) return;
   state.locked = true;
   const reply = state.solution[state.ply];
+  setTurn();
   setTimeout(() => {
-    playUci(reply);
+    const slide = playUci(reply);
     state.locked = state.ply >= state.solution.length;
     if (state.ply >= state.solution.length) finish(true);
     else {
       promptEl.textContent = "Your move.";
-      render();
+      render(slide);
     }
-  }, 420);
+  }, 460);
 }
 
 function onSquare(square) {
@@ -239,9 +291,9 @@ function onSquare(square) {
         render();
         return;
       }
-      playUci(expected);
+      const slide = playUci(expected);
       setBanner("");
-      render();
+      render(slide);
       replyIfNeeded();
       return;
     }
@@ -287,14 +339,15 @@ async function loadPuzzle() {
     state.solution = data.puzzle.solution.slice();
     state.ply = 0;
     state.chess = new Chess(data.puzzle.fen);
-    playUci(state.solution[0]);
+    const setup = playUci(state.solution[0]);
     state.orientation = state.chess.turn() === "b" ? "black" : "white";
+    state.setupSlide = setup;
     state.locked = false;
     updateStats(data.puzzle.rating);
     const themes = data.puzzle.themes.slice(0, 3).join(" · ");
     promptEl.textContent = `${data.puzzle.rating} · ${themes || "find the best move"}`;
     setBanner("");
-    render();
+    render(state.setupSlide);
   } catch (error) {
     promptEl.textContent = error.message;
     setBanner("Could not load", "bad");
@@ -324,8 +377,8 @@ function showSolution() {
       render();
       return;
     }
-    playUci(state.solution[state.ply]);
-    render();
+    const slide = playUci(state.solution[state.ply]);
+    render(slide);
     setTimeout(playRest, 450);
   };
   playRest();

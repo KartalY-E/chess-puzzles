@@ -6,7 +6,7 @@
   <title>Elo Puzzles</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Outfit:wght@380;500;620&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;650;750&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="chess.min.js"></script>
 </head>
@@ -62,7 +62,13 @@
           <div class="banner" id="banner" hidden></div>
         </div>
         <div class="toolbar">
-          <p id="prompt">Find the best move.</p>
+          <div class="status-copy">
+            <div class="turn" id="turn">
+              <span class="disc white" id="turn-disc"></span>
+              <span id="turn-label">Waiting</span>
+            </div>
+            <p id="prompt">Find the best move.</p>
+          </div>
           <div class="actions">
             <button type="button" id="hint" class="ghost">Hint</button>
             <button type="button" id="solution" class="ghost">Solution</button>
