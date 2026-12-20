@@ -490,6 +490,10 @@ document.getElementById("next").addEventListener("click", loadPuzzle);
 document.getElementById("hint").addEventListener("click", showHint);
 document.getElementById("solution").addEventListener("click", showSolution);
 
+window.addEventListener("resize", () => {
+  if (state.chess && !drag) render();
+});
+
 renderThemes();
 updateStats();
 loadPuzzle();
