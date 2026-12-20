@@ -181,6 +181,7 @@ function render(slide) {
         const img = document.createElement("img");
         img.className = "piece";
         img.alt = `${piece.color === "w" ? "White" : "Black"} ${piece.type}`;
+        img.dataset.from = name;
         img.src = pieceSrc(piece.color === "w" ? piece.type.toUpperCase() : piece.type);
         const from = slide && name === slide.to ? slide.from : name;
         placePiece(img, from, true);
@@ -271,36 +272,37 @@ function replyIfNeeded() {
   }, 460);
 }
 
+function tryMove(from, to) {
+  const legal = state.chess.moves({ square: from, verbose: true });
+  const chosen = legal.find((move) => move.to === to);
+  if (!chosen) return false;
+  const played = uciOf({ ...chosen, promotion: chosen.promotion || (chosen.flags.includes("p") ? "q" : "") });
+  const expected = expectedUci();
+  const normalized = expected.length === 4 && played.startsWith(expected) ? expected : played;
+  if (normalized !== expected && played !== expected) {
+    state.streak = 0;
+    persist();
+    updateStats(state.puzzle.rating);
+    setBanner("Not the move", "bad");
+    boardEl.classList.remove("shake");
+    void boardEl.offsetWidth;
+    boardEl.classList.add("shake");
+    state.selected = null;
+    render();
+    return true;
+  }
+  const slide = playUci(expected);
+  setBanner("");
+  render(slide);
+  replyIfNeeded();
+  return true;
+}
+
 function onSquare(square) {
-  if (!state.chess || state.locked || state.done) return;
+  if (state.suppressClick || !state.chess || state.locked || state.done) return;
   const piece = state.chess.get(square);
   const player = state.orientation[0];
-  if (state.selected) {
-    const legal = state.chess.moves({ square: state.selected, verbose: true });
-    const chosen = legal.find((move) => move.to === square);
-    if (chosen) {
-      const played = uciOf({ ...chosen, promotion: chosen.promotion || (chosen.flags.includes("p") ? "q" : "") });
-      const expected = expectedUci();
-      const normalized = expected.length === 4 && played.startsWith(expected) ? expected : played;
-      if (normalized !== expected && played !== expected) {
-        state.streak = 0;
-        persist();
-        updateStats(state.puzzle.rating);
-        setBanner("Not the move", "bad");
-        boardEl.classList.remove("shake");
-        void boardEl.offsetWidth;
-        boardEl.classList.add("shake");
-        state.selected = null;
-        render();
-        return;
-      }
-      const slide = playUci(expected);
-      setBanner("");
-      render(slide);
-      replyIfNeeded();
-      return;
-    }
-  }
+  if (state.selected && tryMove(state.selected, square)) return;
   if (piece && piece.color === player) {
     state.selected = square;
     state.hintSquare = null;
@@ -310,6 +312,80 @@ function onSquare(square) {
   state.selected = null;
   render();
 }
+
+function squareAt(clientX, clientY) {
+  const rect = boardEl.getBoundingClientRect();
+  const size = rect.width / 8;
+  const x = Math.floor((clientX - rect.left) / size);
+  const y = Math.floor((clientY - rect.top) / size);
+  if (x < 0 || x > 7 || y < 0 || y > 7) return null;
+  if (state.orientation === "black") return FILES[7 - x] + (y + 1);
+  return FILES[x] + (8 - y);
+}
+
+let drag = null;
+
+function beginDrag(event, square) {
+  state.selected = square;
+  state.hintSquare = null;
+  render();
+  const origin = [...boardEl.querySelectorAll(".piece")].find((img) => img.dataset.from === square);
+  const piece = state.chess.get(square);
+  const ghost = document.createElement("img");
+  ghost.className = "drag-ghost";
+  ghost.src = pieceSrc(piece.color === "w" ? piece.type.toUpperCase() : piece.type);
+  ghost.alt = "";
+  const size = boardEl.getBoundingClientRect().width / 8;
+  ghost.style.width = `${size}px`;
+  ghost.style.height = `${size}px`;
+  document.body.appendChild(ghost);
+  if (origin) origin.classList.add("lifted");
+  drag = { from: square, ghost, moved: false, x: event.clientX, y: event.clientY };
+  moveGhost(event);
+  window.addEventListener("pointermove", onDragMove);
+  window.addEventListener("pointerup", endDrag);
+}
+
+function moveGhost(event) {
+  drag.ghost.style.left = `${event.clientX}px`;
+  drag.ghost.style.top = `${event.clientY}px`;
+}
+
+function onDragMove(event) {
+  if (!drag) return;
+  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 6) drag.moved = true;
+  moveGhost(event);
+  const square = squareAt(event.clientX, event.clientY);
+  boardEl.querySelectorAll(".sq").forEach((cell) => {
+    cell.classList.toggle("drop", drag.moved && cell.dataset.square === square);
+  });
+}
+
+function endDrag(event) {
+  if (!drag) return;
+  window.removeEventListener("pointermove", onDragMove);
+  window.removeEventListener("pointerup", endDrag);
+  const { from, ghost, moved } = drag;
+  drag = null;
+  ghost.remove();
+  const target = squareAt(event.clientX, event.clientY);
+  const legal = state.chess && state.chess.moves({ square: from, verbose: true }).some((move) => move.to === target);
+  if (moved) {
+    state.suppressClick = true;
+    setTimeout(() => { state.suppressClick = false; }, 0);
+    if (legal) tryMove(from, target);
+    else render();
+  }
+}
+
+boardEl.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || !state.chess || state.locked || state.done || drag) return;
+  const square = squareAt(event.clientX, event.clientY);
+  const piece = square && state.chess.get(square);
+  if (!piece || piece.color !== state.orientation[0]) return;
+  event.preventDefault();
+  beginDrag(event, square);
+});
 
 async function fetchMatching(elo, theme) {
   const band = 75;

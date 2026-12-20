@@ -44,6 +44,19 @@
         <div class="themes" id="themes"></div>
       </section>
 
+      <section class="play-card">
+        <div class="turn" id="turn">
+          <span class="disc white" id="turn-disc"></span>
+          <span id="turn-label">Waiting</span>
+        </div>
+        <p id="prompt">Find the best move.</p>
+        <div class="actions">
+          <button type="button" id="hint" class="ghost">Hint</button>
+          <button type="button" id="solution" class="ghost">Solution</button>
+          <button type="button" id="next" class="gold">Next puzzle</button>
+        </div>
+      </section>
+
       <section class="stats">
         <div><span id="streak">0</span><small>streak</small></div>
         <div><span id="solved">0</span><small>solved</small></div>
@@ -60,20 +73,6 @@
         <div class="board-wrap">
           <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
           <div class="banner" id="banner" hidden></div>
-        </div>
-        <div class="toolbar">
-          <div class="status-copy">
-            <div class="turn" id="turn">
-              <span class="disc white" id="turn-disc"></span>
-              <span id="turn-label">Waiting</span>
-            </div>
-            <p id="prompt">Find the best move.</p>
-          </div>
-          <div class="actions">
-            <button type="button" id="hint" class="ghost">Hint</button>
-            <button type="button" id="solution" class="ghost">Solution</button>
-            <button type="button" id="next" class="gold">Next puzzle</button>
-          </div>
         </div>
       </div>
     </main>
