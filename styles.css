@@ -217,6 +217,7 @@ main {
 
 .banner {
   position: absolute;
+  z-index: 5;
   left: 50%;
   top: 16px;
   transform: translateX(-50%);
