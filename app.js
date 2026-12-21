@@ -387,21 +387,63 @@ boardEl.addEventListener("pointerdown", (event) => {
   beginDrag(event, square);
 });
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// A puzzle is only shown when the whole line is legal and, after the
+// opponent's setup move, the player to move still has a legal move.
+// This filters out the rare feed entries that arrive already checkmated
+// or stalemated, which would otherwise be impossible to play.
+function playablePuzzle(data) {
+  const puzzle = data && data.puzzle;
+  if (!puzzle || !Array.isArray(puzzle.solution) || puzzle.solution.length < 2) return false;
+  const chess = new Chess(puzzle.fen);
+  for (let i = 0; i < puzzle.solution.length; i += 1) {
+    const uci = puzzle.solution[i];
+    const move = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || "q" });
+    if (!move) return false;
+    if (i === 0 && chess.moves().length === 0) return false;
+  }
+  return true;
+}
+
+async function fetchPuzzle(params) {
+  for (let retry = 0; retry < 4; retry += 1) {
+    const response = await fetch(`https://lichess.org/api/puzzle/next?${params}`);
+    if (response.status === 429) {
+      await sleep(1200 * (retry + 1));
+      continue;
+    }
+    if (!response.ok) throw new Error("Lichess puzzle feed is unavailable.");
+    return response.json();
+  }
+  throw new Error("Lichess puzzle feed is busy. Try Next again in a moment.");
+}
+
 async function fetchMatching(elo, theme) {
   const band = 75;
   let closest = null;
+  let closestPlayable = null;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const params = new URLSearchParams({ difficulty: difficultyFor(elo) });
     if (theme !== "mix") params.set("angle", theme);
-    const response = await fetch(`https://lichess.org/api/puzzle/next?${params}`);
-    if (!response.ok) throw new Error("Lichess puzzle feed is unavailable.");
-    const data = await response.json();
+    let data;
+    try {
+      data = await fetchPuzzle(params);
+    } catch (error) {
+      await sleep(2000);
+      continue;
+    }
     const rating = data.puzzle.rating;
     const distance = Math.abs(rating - elo);
     if (!closest || distance < Math.abs(closest.puzzle.rating - elo)) closest = data;
-    if (distance <= band) return data;
+    if (playablePuzzle(data)) {
+      if (!closestPlayable || distance < Math.abs(closestPlayable.puzzle.rating - elo)) closestPlayable = data;
+      if (distance <= band) return data;
+    }
   }
-  return closest;
+  return closestPlayable || closest;
 }
 
 async function loadPuzzle() {
@@ -419,6 +461,10 @@ async function loadPuzzle() {
     state.ply = 0;
     state.chess = new Chess(data.puzzle.fen);
     const setup = playUci(state.solution[0]);
+    if (!setup || state.chess.moves().length === 0) {
+      loadPuzzle();
+      return;
+    }
     state.orientation = state.chess.turn() === "b" ? "black" : "white";
     state.setupSlide = setup;
     state.locked = false;
